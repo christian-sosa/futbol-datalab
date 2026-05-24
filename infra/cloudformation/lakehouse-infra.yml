@@ -1,0 +1,150 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  AWS infrastructure for Football Player Performance Lakehouse.
+  Creates an encrypted S3 bucket and an IAM role scoped to the lab prefix for Databricks Unity Catalog.
+
+Parameters:
+  BucketName:
+    Type: String
+    Description: Globally unique S3 bucket name for the lakehouse.
+    AllowedPattern: "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$"
+
+  LakehousePrefix:
+    Type: String
+    Description: Root prefix used by the lab inside the bucket.
+    Default: football-player-performance-lakehouse
+    AllowedPattern: "^[A-Za-z0-9!_.*'()/=-]+$"
+
+  DatabricksUnityCatalogMasterRoleArn:
+    Type: String
+    Description: Databricks Unity Catalog master role ARN for the cloud/region. Default is commercial AWS.
+    Default: arn:aws:iam::414351767826:role/unity-catalog-prod-UCMasterRole-14S5ZJVKOTYTL
+
+  ExternalId:
+    Type: String
+    NoEcho: true
+    Description: External ID from the Databricks storage credential. Use 0000 for the first stack deploy, then update after creating the credential.
+    Default: "0000"
+    MinLength: 4
+
+  DatabricksUnityCatalogRoleName:
+    Type: String
+    Description: IAM role name created for Unity Catalog access.
+    Default: football-player-performance-uc-access
+    AllowedPattern: "^[A-Za-z0-9+=,.@_-]{1,64}$"
+
+  ProjectTag:
+    Type: String
+    Description: Project tag value.
+    Default: football-player-performance-lakehouse
+
+Resources:
+  LakehouseBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Ref BucketName
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      LifecycleConfiguration:
+        Rules:
+          - Id: AbortIncompleteMultipartUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+      Tags:
+        - Key: project
+          Value: !Ref ProjectTag
+        - Key: managed_by
+          Value: cloudformation
+
+  DatabricksUnityCatalogRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Ref DatabricksUnityCatalogRoleName
+      Description: IAM role assumed by Databricks Unity Catalog to access the lakehouse S3 prefix.
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS:
+                - !Ref DatabricksUnityCatalogMasterRoleArn
+                - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${DatabricksUnityCatalogRoleName}"
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref ExternalId
+      Tags:
+        - Key: project
+          Value: !Ref ProjectTag
+        - Key: managed_by
+          Value: cloudformation
+
+  LakehouseAccessPolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: !Sub "${AWS::StackName}-s3-lakehouse-access"
+      Roles:
+        - !Ref DatabricksUnityCatalogRole
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowBucketLocation
+            Effect: Allow
+            Action:
+              - s3:GetBucketLocation
+            Resource: !Sub "arn:${AWS::Partition}:s3:::${BucketName}"
+          - Sid: AllowListLabPrefix
+            Effect: Allow
+            Action:
+              - s3:ListBucket
+            Resource: !Sub "arn:${AWS::Partition}:s3:::${BucketName}"
+            Condition:
+              StringLike:
+                s3:prefix:
+                  - !Ref LakehousePrefix
+                  - !Sub "${LakehousePrefix}/*"
+          - Sid: AllowReadWriteLabObjects
+            Effect: Allow
+            Action:
+              - s3:GetObject
+              - s3:PutObject
+              - s3:DeleteObject
+              - s3:AbortMultipartUpload
+              - s3:ListMultipartUploadParts
+            Resource: !Sub "arn:${AWS::Partition}:s3:::${BucketName}/${LakehousePrefix}/*"
+
+Outputs:
+  BucketName:
+    Description: S3 bucket created for the lab.
+    Value: !Ref LakehouseBucket
+
+  LakehousePrefix:
+    Description: Root prefix used by the lab.
+    Value: !Ref LakehousePrefix
+
+  LakehouseBaseUri:
+    Description: Delta Lake base URI.
+    Value: !Sub "s3://${BucketName}/${LakehousePrefix}/lakehouse"
+
+  StatsbombBaseUri:
+    Description: StatsBomb raw data URI.
+    Value: !Sub "s3://${BucketName}/${LakehousePrefix}/raw/statsbomb"
+
+  UnityCatalogIamRoleArn:
+    Description: IAM role ARN to paste into the Databricks Unity Catalog storage credential.
+    Value: !GetAtt DatabricksUnityCatalogRole.Arn

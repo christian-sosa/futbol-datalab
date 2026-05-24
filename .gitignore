@@ -1,0 +1,20 @@
+.databricks/
+.bundle/
+.pytest_cache/
+__pycache__/
+*.pyc
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+
+# Snapshots locales de datos publicos o salidas de ejecucion
+data/raw/
+data/processed/
+lakehouse/
+
+# Configuracion local con valores reales
+.env
+config/lab.cloud.yml
+config/lab.local.yml

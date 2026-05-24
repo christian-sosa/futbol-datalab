@@ -1,0 +1,40 @@
+ambiente: local
+catalogo: futbol_analytics_local
+storage:
+  tipo: local
+  base_uri: ./lakehouse
+fuentes:
+  statsbomb_base_uri: ./data/raw/statsbomb
+capas:
+  bronze: bronze
+  silver: silver
+  gold: gold
+tablas:
+  bronze:
+    competencias_raw: competencias_raw
+    partidos_raw: partidos_raw
+    eventos_raw: eventos_raw
+    alineaciones_raw: alineaciones_raw
+    tres_sesenta_raw: tres_sesenta_raw
+  silver:
+    competencias: competencias
+    temporadas: temporadas
+    partidos: partidos
+    equipos: equipos
+    jugadores: jugadores
+    apariciones: apariciones
+    alineaciones: alineaciones
+    eventos: eventos
+    tiros: tiros
+    pases: pases
+    presiones: presiones
+    conducciones: conducciones
+    recuperaciones: recuperaciones
+  gold:
+    metricas_partido: metricas_partido
+    metricas_equipo_partido: metricas_equipo_partido
+    metricas_jugador_partido: metricas_jugador_partido
+    metricas_jugador_temporada: metricas_jugador_temporada
+    evolucion_jugador: evolucion_jugador
+    ranking_jugadores: ranking_jugadores
+    calidad_datos_ejecucion: calidad_datos_ejecucion

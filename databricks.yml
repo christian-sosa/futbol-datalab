@@ -1,0 +1,97 @@
+bundle:
+  name: football_player_performance_lakehouse
+
+variables:
+  catalogo:
+    description: "Unity Catalog donde se publican las capas bronze, silver y gold."
+    default: futbol_analytics
+  storage_base_uri:
+    description: "Ruta base Delta del lakehouse."
+    default: s3://TU_BUCKET/TU_PREFIJO/lakehouse
+  statsbomb_base_uri:
+    description: "Ruta con los JSON publicos de StatsBomb Open Data."
+    default: s3://TU_BUCKET/TU_PREFIJO/raw/statsbomb
+  spark_version:
+    description: "Databricks Runtime. Ajustar a una version disponible en el workspace."
+    default: 15.4.x-scala2.12
+  node_type_id:
+    description: "Tipo de nodo del job cluster."
+    default: i3.xlarge
+
+resources:
+  jobs:
+    football_player_performance_lakehouse:
+      name: ${bundle.target}-football-player-performance-lakehouse
+      description: "End-to-end Databricks/AWS/Delta lab para analytics deportivo por jugador con datos publicos."
+      job_clusters:
+        - job_cluster_key: lakehouse_cluster
+          new_cluster:
+            spark_version: ${var.spark_version}
+            node_type_id: ${var.node_type_id}
+            data_security_mode: SINGLE_USER
+            autoscale:
+              min_workers: 1
+              max_workers: 2
+            aws_attributes:
+              availability: ON_DEMAND
+      tasks:
+        - task_key: configurar_catalogo
+          job_cluster_key: lakehouse_cluster
+          notebook_task:
+            notebook_path: ./notebooks/00_configurar_catalogo.py
+            base_parameters:
+              catalogo: ${var.catalogo}
+              storage_base_uri: ${var.storage_base_uri}
+
+        - task_key: ingestar_bronze
+          depends_on:
+            - task_key: configurar_catalogo
+          job_cluster_key: lakehouse_cluster
+          notebook_task:
+            notebook_path: ./notebooks/01_ingestar_bronze.py
+            base_parameters:
+              catalogo: ${var.catalogo}
+              storage_base_uri: ${var.storage_base_uri}
+              statsbomb_base_uri: ${var.statsbomb_base_uri}
+
+        - task_key: transformar_silver_futbol
+          depends_on:
+            - task_key: ingestar_bronze
+          job_cluster_key: lakehouse_cluster
+          notebook_task:
+            notebook_path: ./notebooks/02_transformar_silver_futbol.py
+            base_parameters:
+              catalogo: ${var.catalogo}
+              storage_base_uri: ${var.storage_base_uri}
+
+        - task_key: validar_calidad
+          depends_on:
+            - task_key: transformar_silver_futbol
+          job_cluster_key: lakehouse_cluster
+          notebook_task:
+            notebook_path: ./notebooks/04_validar_calidad.py
+            base_parameters:
+              catalogo: ${var.catalogo}
+              storage_base_uri: ${var.storage_base_uri}
+
+        - task_key: construir_gold
+          depends_on:
+            - task_key: validar_calidad
+          job_cluster_key: lakehouse_cluster
+          notebook_task:
+            notebook_path: ./notebooks/05_construir_gold.py
+            base_parameters:
+              catalogo: ${var.catalogo}
+              storage_base_uri: ${var.storage_base_uri}
+
+targets:
+  dev:
+    mode: development
+    default: true
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+
+  prod:
+    mode: production
+    workspace:
+      root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}
